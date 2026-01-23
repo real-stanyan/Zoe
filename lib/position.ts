@@ -7,5 +7,6 @@ const Position = {
   post_3: { x: "268", y: "1778" },
   post_4: { x: "809", y: "1747" },
   back_icon: { x: "59", y: "220" },
+  comment_input: { x: "242", y: "2273" },
 };
 export default Position;

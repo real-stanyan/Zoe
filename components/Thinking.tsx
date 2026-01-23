@@ -4,26 +4,64 @@
 import React, { useEffect, useRef } from "react";
 import { useGeneration } from "@/context/GenerationContext";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { ImageIcon } from "lucide-react";
 
 const Thinking = () => {
-  const { thinking, isLoading, screenshot } = useGeneration();
+  const { thinking, isLoading } = useGeneration();
   const scrollRef = useRef<HTMLDivElement>(null);
 
-  // 自动滚动逻辑：监听 thinking 和 screenshot 变化
+  // 自动滚动逻辑
   useEffect(() => {
     if (scrollRef.current) {
       const scrollElement = scrollRef.current.querySelector(
         "[data-radix-scroll-area-viewport]"
       );
       if (scrollElement) {
-        // 使用 requestAnimationFrame 确保在渲染完成后滚动
         requestAnimationFrame(() => {
           scrollElement.scrollTop = scrollElement.scrollHeight;
         });
       }
     }
-  }, [thinking, screenshot]);
+  }, [thinking]);
+
+  // 解析内容函数：将包含 <img ... /> 的字符串拆分为 React 节点数组
+  const renderContent = (content: string) => {
+    if (!content) return null;
+
+    // 正则捕获：匹配 <img src="..." />
+    // 使用捕获组 () 可以在 split 后保留分隔符内容
+    const parts = content.split(/(<img src="[^"]+" \/>)/g);
+
+    return parts.map((part, index) => {
+      // 检查是否是 img 标签
+      if (part.startsWith("<img") && part.includes("src=")) {
+        // 提取 src 属性
+        const match = part.match(/src="([^"]+)"/);
+        const src = match ? match[1] : "";
+        if (src) {
+          return (
+            <div key={index} className="my-3 flex justify-center">
+              {/* 这里的图片样式可以根据需要调整，比如限制最大宽度 */}
+              <img
+                src={src}
+                alt="Process Screenshot"
+                className="rounded-lg border border-gray-200 shadow-sm max-w-[80%] object-contain animate-in fade-in zoom-in-95 duration-300"
+              />
+            </div>
+          );
+        }
+        return null;
+      }
+
+      // 普通文本，处理换行符保留
+      if (part.trim() === "") return null; // 过滤掉纯空行，或者可以选择保留
+
+      return (
+        <span key={index} className="whitespace-pre-wrap">
+          {part}
+        </span>
+      );
+    });
+  };
 
   return (
     <div className="border-2 rounded-lg bg-gray-50 flex flex-col h-full w-full overflow-hidden shadow-sm">
@@ -37,47 +75,18 @@ const Thinking = () => {
         )}
       </div>
 
-      <div className="flex flex-col flex-1 min-h-0">
-        {/* === 上半部分：文字日志 === */}
-        <div
-          className={`w-full transition-all duration-500 ease-in-out ${
-            screenshot ? "h-[60%] border-b border-gray-300" : "h-full"
-          }`}
-        >
-          <ScrollArea ref={scrollRef} className="h-full w-full p-4 bg-white">
-            <div className="whitespace-pre-wrap text-sm text-gray-700 font-mono leading-relaxed pb-4">
-              {thinking || (
-                <div className="flex flex-col items-center justify-center h-40 text-gray-400 italic">
-                  <span>等待任务开始...</span>
-                </div>
-              )}
-            </div>
-          </ScrollArea>
-        </div>
-
-        {/* === 下半部分：图片展示 === */}
-        {screenshot && (
-          <div className="h-[40%] bg-gray-100 p-4 flex flex-col relative animate-in slide-in-from-bottom-5 fade-in duration-500">
-            {/* 标签 */}
-            <div className="absolute top-2 left-3 z-10 bg-black/60 text-white text-[10px] px-2 py-1 rounded-md backdrop-blur-sm flex items-center gap-1 shadow-sm">
-              <ImageIcon size={12} />
-              <span>实时视觉分析</span>
-            </div>
-
-            <div className="w-full h-full flex items-center justify-center border border-gray-200 rounded-lg bg-white shadow-inner overflow-hidden relative">
-              {/* 🔥 关键修改：添加 key={screenshot} 
-                  强制 React 在图片内容变化时重新渲染组件，
-                  解决 Base64 切换时不刷新的问题，并触发 fade-in 动画 
-              */}
-              <img
-                key={screenshot}
-                src={screenshot}
-                alt="Post Analysis Screenshot"
-                className="w-full h-full object-contain animate-in fade-in zoom-in-95 duration-300"
-              />
-            </div>
+      <div className="flex-1 min-h-0 relative">
+        <ScrollArea ref={scrollRef} className="h-full w-full p-4 bg-white">
+          <div className="text-sm text-gray-700 font-mono leading-relaxed pb-4">
+            {thinking ? (
+              renderContent(thinking)
+            ) : (
+              <div className="flex flex-col items-center justify-center h-40 text-gray-400 italic">
+                <span>等待任务开始...</span>
+              </div>
+            )}
           </div>
-        )}
+        </ScrollArea>
       </div>
     </div>
   );

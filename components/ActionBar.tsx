@@ -8,13 +8,12 @@ import { Input } from "./ui/input";
 
 const ActionBar = () => {
   const {
-    thinking,
     setThinking,
     setResult,
     setIsLoading,
     isLoading,
     clearAll,
-    setScreenshot, // 引用 Context 中的 setScreenshot 用于更新图片
+    // setScreenshot, // 不再需要单独设置图片状态
   } = useGeneration();
 
   // 提示词状态
@@ -40,7 +39,7 @@ const ActionBar = () => {
     }
   }, []);
 
-  // 随机关键词生成逻辑
+  // 随机关键词生成逻辑 (保持不变)
   const init_searchWord = () => {
     const word_1 = [
       "总是",
@@ -425,11 +424,21 @@ const ActionBar = () => {
     return new Promise((resolve) => setTimeout(resolve, ms));
   };
 
+  // 辅助函数：构造图片标签字符串
+  const makeImageTag = (base64Str: string) => {
+    // 假设后端传回来的是纯 base64，不带前缀，这里加上前缀
+    // 如果后端已经带了 data:image... 前缀，请去掉这里的拼接
+    const src = base64Str.startsWith("data:image")
+      ? base64Str
+      : `data:image/png;base64,${base64Str}`;
+    return `\n<img src="${src}" />\n`;
+  };
+
   const start = async () => {
     // 1. 初始化状态
     clearAll();
     setIsLoading(true);
-    setScreenshot(null);
+    // setScreenshot(null); // 已移除
 
     let finalResult = "";
     let baseLog = "";
@@ -533,8 +542,7 @@ const ActionBar = () => {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          // text: finalResult
-          text: "鱼油",
+          text: finalResult,
         }),
       });
 
@@ -576,10 +584,11 @@ const ActionBar = () => {
           continue;
         }
 
-        // 2. ✅ [图片更新] 接住 PostChosen 的 image_base64
+        // 2. ✅ [图片更新] 直接拼接到 baseLog 中
         if (postData.data.image_base64) {
-          setScreenshot(postData.data.image_base64);
-          baseLog += `\n📸 [视觉捕捉]: 列表页截图已更新\n`;
+          // setScreenshot(postData.data.image_base64); // 旧方式
+          baseLog += `\n📸 [视觉捕捉]: 列表页截图如下:\n`;
+          baseLog += makeImageTag(postData.data.image_base64);
         }
 
         // 3. 记录坐标信息
@@ -639,7 +648,6 @@ const ActionBar = () => {
         // 阶段六：生成评论 (流式处理 + 截图更新)
         // -----------------------
         baseLog += `\n🤖 正在检索知识库并思考评论...\n`;
-        // ✅ 关键：这里先更新一次 UI，确保用户知道开始了
         setThinking(baseLog);
 
         const commentResponse = await fetch("/api/commentGen", {
@@ -662,7 +670,6 @@ const ActionBar = () => {
         let rawStreamText = "";
         let finalJsonData = null;
 
-        // --- 读取流 ---
         while (true) {
           const { value, done } = await commentReader.read();
           if (done) break;
@@ -670,12 +677,10 @@ const ActionBar = () => {
           const chunk = commentDecoder.decode(value, { stream: true });
           rawStreamText += chunk;
 
-          // 🔥 解析自定义协议：|||JSON_DATA|||
           if (rawStreamText.includes("|||JSON_DATA|||")) {
             const parts = rawStreamText.split("|||JSON_DATA|||");
             const thinkingText = parts[0];
 
-            // 尝试解析 JSON
             try {
               if (parts[1] && parts[1].trim().endsWith("}")) {
                 finalJsonData = JSON.parse(parts[1]);
@@ -684,12 +689,8 @@ const ActionBar = () => {
               console.warn("Stream JSON parse warning", e);
             }
 
-            // ✅ 关键修复：实时更新 Thinking UI
-            // 必须是 baseLog (历史) + thinkingText (当前流的内容)
             setThinking(baseLog + thinkingText);
           } else {
-            // 还没读到分隔符，显示全部内容 (此时内容是 DeepSeek 的思考过程)
-            // ✅ 关键修复：同上
             setThinking(baseLog + rawStreamText);
           }
         }
@@ -705,21 +706,38 @@ const ActionBar = () => {
         if (finalJsonData) {
           const { comment, screenshot_base64 } = finalJsonData;
 
-          // ✅ [图片更新] 接收并显示评论生成阶段的截图
-          if (screenshot_base64) {
-            setScreenshot(screenshot_base64);
-            baseLog += `\n📸 [视觉捕捉]: 详情页截图已更新\n`;
-          }
-
-          // 记录评论
-          baseLog += `\n💬 [最终评论]: ${comment}\n`;
-
           // 将思考过程部分固定进日志
           const visibleThinking = rawStreamText.split("|||JSON_DATA|||")[0];
-
-          // ✅ 关键：更新 baseLog，把刚才流式输出的内容"固化"下来
-          // 这样下一次循环时，这部分内容才不会丢失
           baseLog += visibleThinking;
+
+          // ✅ [图片更新] 接收详情页截图并拼接到日志
+          if (screenshot_base64) {
+            baseLog += `\n📸 [视觉捕捉]: 详情页截图已更新\n`;
+            baseLog += makeImageTag(screenshot_base64);
+          }
+
+          baseLog += `\n💬 [最终评论]: ${comment}\n`;
+
+          await sleep(3000);
+
+          await fetch("/api/adbClick", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              x: Position.comment_input.x,
+              y: Position.comment_input.y,
+            }),
+          });
+
+          await sleep(3000);
+
+          await fetch("/api/adbInput", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              text: comment,
+            }),
+          });
         } else {
           baseLog += "\n⚠️ 未能获取到结构化评论数据\n";
         }
@@ -730,8 +748,6 @@ const ActionBar = () => {
         // -----------------------
         // 阶段七：收尾（返回 + 下滑）
         // -----------------------
-
-        // 1. 点击返回
         await fetch("/api/adbClick", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -740,10 +756,8 @@ const ActionBar = () => {
             y: Position.back_icon.y,
           }),
         });
-
         await sleep(3000);
 
-        // 2. 列表页大幅下滑
         await fetch("/api/adbScroll", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
